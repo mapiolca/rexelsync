@@ -11,7 +11,7 @@ RexelSync synchronizes Dolibarr supplier purchase prices, supplier stock, and th
 
 ## Reference Mapping
 
-For v1, Rexel references are parsed only from the Dolibarr supplier reference `ref_fourn`, with this priority:
+Rexel references are parsed only from the Dolibarr supplier reference `ref_fourn`, with this priority:
 
 - `ref_fourn` is parsed with an explicit separator format when possible, for example `CODE_REFERENCE`.
 - As a fallback, `supplierCode` is the first 3 characters of `ref_fourn` and `supplierComRef` is the remaining value after trimming spaces, dashes, underscores, and slashes.
@@ -22,13 +22,13 @@ The Dolibarr product reference is not used to build Rexel `supplierCode` or `sup
 
 ## Rexel API Scope
 
-This version covers the Rexel Discovery API endpoints:
+RexelSync 1.1.0 covers these Rexel Discovery API endpoints:
 
 - `POST /external/productprices/productSalePrices`
 - `POST /external/stocks/positions`
 - `GET /external/customers/{idCustomer}`
 
-The Discovery `units`, quotes and orders endpoints are identified in the Rexel offer but are not integrated yet. Premium-only product media, CEE, environmental, replacement and sustainable endpoints are listed as unavailable in the Compatibility tab and are not reimplemented locally.
+Discovery product units and read-only access to quotes, orders and backorders are not integrated yet. RexelSync does not submit orders to Rexel. Premium-only product media, CEE, environmental, replacement and sustainable endpoints are listed as unavailable in the Compatibility tab and are not reimplemented locally.
 
 Rexel API calls use OAuth2 client credentials only. The module fetches an access token from the configured token URL with `client_id`, `client_secret` and `scope`, then sends Rexel requests with `Authorization: Bearer ...` and the fixed API Management header `Ocp-Apim-Subscription-Key`. A legacy `REXELSYNC_TOKEN_RESOURCE` constant is still accepted silently for existing Azure AD v1 configurations, but it is no longer exposed in setup. The Rexel `idCustomer` must be the numeric Rexel customer account number, not the OAuth2 `client_id` and not the customer word sent in `idCodOrigin`.
 
