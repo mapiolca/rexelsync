@@ -38,6 +38,16 @@ The purchase price is updated from `clientNetPrice`. Supplier stock is stored in
 
 `availableBranchStock + availableCLRStock + availableServiceCenterStock`
 
+### Detailed supplier stock
+
+The existing `supplier_stock` total remains available. The same Rexel response also refreshes three nullable quantities and an observation timestamp on the native supplier price row, even when the total has not changed. No additional Rexel request is made. A legacy total without a dated breakdown, or a partial response, is displayed but cannot establish a shortage; an explicit zero across all three sources can.
+
+The native supplier price cell shows the breakdown on Dolibarr 25 (verified in sources at `c7bd666c88a`, 25.0.0-beta). The native supplier-document line hook is present from Dolibarr 22. Quantity warnings work on draft supplier orders and supplier proposals through the native forms and their line triggers, present in the v20–v24 release tags and the v25 beta source checked. With JavaScript and Ajax enabled, the form reads the cached stock from the same authorized Dolibarr card when the selected tariff changes, then recalculates the warning locally. A warning does not prevent adding or editing a line and never sends an order to Rexel.
+
+An administrator can use **Update Rexel stock details** in the module settings after updating the files. It adds the four hidden extrafields and refreshes the module parts in the current entity without disabling the module or touching permission definitions, grants, or scheduled jobs. On a new installation, activation performs the setup. Existing totals are kept, with no fabricated date or breakdown. Synchronization populates the detail on its next valid stock response.
+
+Run `php -n test/stock.php` to check response mapping and the unchanged number of API requests with a simulated transport.
+
 ## Customer Synchronization
 
 The Customers setup tab calls `GET /external/customers/{idCustomer}` with the same OAuth2 and subscription-key authentication as the product endpoints. It stores a per-entity cache linked to the configured Rexel supplier thirdparty through `fk_soc`:

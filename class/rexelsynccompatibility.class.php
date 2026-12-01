@@ -93,6 +93,20 @@ class RexelSyncCompatibility
 				'min_php' => self::MIN_PHP_VERSION,
 				'checks' => array('curl_init', 'ExtraFields'),
 			),
+			'stock_tariff_tooltip' => array(
+				'label' => 'RexelSyncStockTariffTooltip',
+				'description' => 'RexelSyncStockTariffTooltipDesc',
+				'min_dolibarr' => '25.0.0-alpha',
+				'min_php' => self::MIN_PHP_VERSION,
+				'checks' => array(),
+			),
+			'stock_line_tooltip' => array(
+				'label' => 'RexelSyncStockLineTooltip',
+				'description' => 'RexelSyncStockLineTooltipDesc',
+				'min_dolibarr' => '22.0.0',
+				'min_php' => self::MIN_PHP_VERSION,
+				'checks' => array(),
+			),
 			'customer_profile_decouverte' => array(
 				'label' => 'RexelSyncCompatibilityFeatureCustomer',
 				'description' => 'RexelSyncCompatibilityFeatureCustomerDesc',

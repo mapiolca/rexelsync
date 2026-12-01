@@ -48,8 +48,27 @@ if (empty($user->admin) && !$user->hasRight('rexelsync', 'config', 'write')) {
 
 $action = GETPOST('action', 'aZ09');
 
-if (($action === 'update' || $action === 'create_supplier') && function_exists('checkToken')) {
+if (in_array($action, array('update', 'create_supplier', 'setup_stock_details'), true) && function_exists('checkToken')) {
 	checkToken();
+}
+
+if ($action === 'setup_stock_details') {
+	if (empty($user->admin) || !isModEnabled('rexelsync') || ($_SERVER['REQUEST_METHOD'] ?? '') !== 'POST') {
+		accessforbidden();
+	}
+	require_once __DIR__.'/../core/modules/modRexelSync.class.php';
+	$descriptor = new modRexelSync($db);
+	$success = false;
+	if ($descriptor->installStockDetails() > 0 && $db->begin() > 0) {
+		if ($descriptor->delete_module_parts() === 0 && $descriptor->insert_module_parts() === 0 && $db->commit() > 0) {
+			$success = true;
+		} else {
+			$db->rollback();
+		}
+	}
+	setEventMessages($langs->trans($success ? 'RexelSyncStockSetupDone' : 'RexelSyncStockSetupFailed'), null, $success ? 'mesgs' : 'errors');
+	header('Location: '.$_SERVER['PHP_SELF']);
+	exit;
 }
 
 if ($action === 'create_supplier') {
@@ -164,6 +183,14 @@ print '<div class="center">';
 print '<input type="submit" class="button" value="'.$langs->trans('RexelSyncCreateSupplierButton').'">';
 print '</div>';
 print '</form>';
+
+if (!empty($user->admin) && isModEnabled('rexelsync')) {
+	print '<form method="POST" action="'.dol_escape_htmltag($_SERVER['PHP_SELF']).'">';
+	print '<input type="hidden" name="token" value="'.newToken().'">';
+	print '<input type="hidden" name="action" value="setup_stock_details">';
+	print '<div class="center"><input type="submit" class="button" value="'.$langs->trans('RexelSyncStockSetupButton').'"></div>';
+	print '</form>';
+}
 
 print dol_get_fiche_end();
 

@@ -8,6 +8,7 @@
  */
 
 require_once __DIR__.'/rexelapi.class.php';
+require_once __DIR__.'/rexelsyncstock.class.php';
 
 /**
  * Synchronization orchestrator for Rexel supplier prices.
@@ -625,8 +626,8 @@ class RexelSync
 			}
 		}
 
-		if ($stockChanged) {
-			$res = $this->updateSupplierStock((int) $row['price_line_id'], $newStock);
+		if ($newStock !== null) {
+			$res = $this->updateSupplierStock($row, (int) $config['supplier_id'], $newStock, $apiResult['stock_components']);
 			if ($res < 0) {
 				$message = $this->error ?: 'Echec mise a jour stock fournisseur Dolibarr';
 				$this->logSync($row, $oldPrice, $newPrice, $oldStock, $newStock, self::STATUS_ERROR, $message, $apiResult['http_status']);
@@ -777,27 +778,34 @@ class RexelSync
 	}
 
 	/**
-	 * Update supplier_stock extrafield on supplier price line.
+	 * Update the compatible total and detailed observation in one statement.
 	 *
-	 * @param int   $priceLineId Supplier price id
-	 * @param float $newStock New stock
+	 * @param array<string,mixed> $row Supplier tariff
+	 * @param int $supplierId Configured Rexel supplier
+	 * @param float $newStock New total
+	 * @param array<string,float|null> $components Stock per Rexel source
 	 * @return int
 	 */
-	private function updateSupplierStock($priceLineId, $newStock)
+	private function updateSupplierStock(array $row, int $supplierId, float $newStock, array $components)
 	{
 		$table = MAIN_DB_PREFIX.'product_fournisseur_price_extrafields';
-		$priceLineId = (int) $priceLineId;
-
-		$resql = $this->db->query("SELECT fk_object FROM ".$table." WHERE fk_object = ".$priceLineId);
-		if (!$resql) {
-			$this->error = $this->db->lasterror();
-			return -1;
+		$values = array('supplier_stock' => (string) price2num($newStock));
+		if (RexelSyncStock::hasDetails($this->db)) {
+			foreach (RexelSyncStock::COMPONENTS as $source => $column) {
+				$value = $components[$source] ?? null;
+				$values[$column] = $value === null ? 'NULL' : (string) price2num($value);
+			}
+			$values[RexelSyncStock::DATE_FIELD] = "'".$this->db->escape($this->db->idate(dol_now()))."'";
 		}
-		if ($this->db->num_rows($resql) > 0) {
-			$sql = "UPDATE ".$table." SET supplier_stock = ".price2num($newStock)." WHERE fk_object = ".$priceLineId;
-		} else {
-			$sql = "INSERT INTO ".$table." (fk_object, supplier_stock) VALUES (".$priceLineId.", ".price2num($newStock).")";
+		$assignments = array();
+		foreach ($values as $column => $value) {
+			$assignments[] = $column.' = '.$value;
 		}
+		$sql = "INSERT INTO ".$table." (fk_object, ".implode(', ', array_keys($values)).")";
+		$sql .= " SELECT pfp.rowid, ".implode(', ', $values)." FROM ".MAIN_DB_PREFIX."product_fournisseur_price AS pfp";
+		$sql .= " WHERE pfp.rowid = ".((int) $row['price_line_id'])." AND pfp.entity = ".((int) $row['supplier_price_entity']);
+		$sql .= " AND pfp.fk_soc = ".$supplierId;
+		$sql .= " ON DUPLICATE KEY UPDATE ".implode(', ', $assignments);
 
 		if (!$this->db->query($sql)) {
 			$this->error = $this->db->lasterror();

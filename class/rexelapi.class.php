@@ -65,6 +65,7 @@ class RexelApi
 			'message' => '',
 			'price_detail' => $price['detail'],
 			'stock_detail' => $stock['detail'],
+			'stock_components' => $stock['components'],
 		);
 	}
 
@@ -289,16 +290,19 @@ class RexelApi
 		}
 
 		$stock = 0.0;
-		$hasStockField = false;
+		$components = array();
+		$knownStock = false;
 		foreach (array('availableBranchStock', 'availableCLRStock', 'availableServiceCenterStock') as $field) {
-			if (array_key_exists($field, $detail)) {
-				$value = $this->parseNumber($detail[$field]);
-				$stock += ($value === null ? 0 : $value);
-				$hasStockField = true;
+			$raw = $detail[$field] ?? null;
+			$value = (is_int($raw) || is_float($raw) || (is_string($raw) && preg_match('/^[+-]?\d+(?:[,.]\d+)?$/D', trim($raw)))) ? $this->parseNumber($raw) : null;
+			$components[$field] = $value !== null && is_finite($value) && $value >= 0 ? $value : null;
+			if ($components[$field] !== null) {
+				$stock += $components[$field];
+				$knownStock = true;
 			}
 		}
 
-		if (!$hasStockField) {
+		if (!$knownStock) {
 			return array(
 				'success' => false,
 				'status' => 'error',
@@ -316,6 +320,7 @@ class RexelApi
 			'http_status' => (int) $response['http_status'],
 			'message' => '',
 			'detail' => $detail,
+			'components' => $components,
 		);
 	}
 
