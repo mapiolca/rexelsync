@@ -67,7 +67,8 @@
 
 		const request = new AbortController();
 		state.request = request;
-		const url = new URL(form.action, window.location.href);
+		// The native hidden input named "action" can shadow HTMLFormElement.action.
+		const url = new URL(form.getAttribute('action') || window.location.href, window.location.href);
 		url.hash = '';
 		url.searchParams.set('rexelsync_stock_preview', selection);
 		fetch(url, { signal: request.signal, credentials: 'same-origin' })
