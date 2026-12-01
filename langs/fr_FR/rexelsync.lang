@@ -175,6 +175,7 @@ RexelSyncCustomerAgreements=Dérogations Rexel
 RexelSyncCustomerLastSync=Dernière synchronisation client
 RexelSyncCustomerLastSyncStatus=Statut dernière synchronisation
 RexelSyncCustomerLastSyncDetail=Détail de la dernière erreur
+RexelSyncCustomerResponseShape=Structure de la réponse (sans valeurs)
 RexelSyncCustomerHttpDetail=Statut HTTP de l’API clients : %s.
 RexelSyncCustomerErrorConfiguration=Le fournisseur Dolibarr ou le numéro de compte client Rexel n’est pas configuré.
 RexelSyncCustomerErrorCurl=L’extension PHP cURL est indisponible.

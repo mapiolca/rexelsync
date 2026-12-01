@@ -111,6 +111,10 @@ if ($lastSyncStatus === RexelSyncCustomer::STATUS_ERROR && $lastSyncError !== ''
 	print '<tr class="oddeven"><td>'.$langs->trans('RexelSyncCustomerLastSyncDetail').'</td><td>';
 	print rexelsyncCustomerErrorLabel($lastSyncError, $lastSyncHttpStatus);
 	print '</td></tr>';
+	$responseShape = getDolGlobalString('REXELSYNC_CUSTOMER_LAST_SYNC_SHAPE');
+	if ($responseShape !== '') {
+		print '<tr class="oddeven"><td>'.$langs->trans('RexelSyncCustomerResponseShape').'</td><td><code>'.dol_escape_htmltag($responseShape).'</code></td></tr>';
+	}
 }
 print '</table>';
 

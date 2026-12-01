@@ -72,7 +72,7 @@ class RexelApi
 	 * Fetch Rexel customer profile, delivery addresses and agreements.
 	 *
 	 * @param string $idCustomer Rexel customer account number
-	 * @return array<string,mixed>
+	 * @return array{success:bool,customer:array<string,mixed>|null,http_status:int,error_key:string,response_shape:string}
 	 */
 	public function fetchCustomer($idCustomer)
 	{
@@ -88,7 +88,7 @@ class RexelApi
 
 		$customer = $this->extractCustomerPayload($response['data']);
 		if (empty($customer)) {
-			return $this->buildCustomerResult(null, $response['http_status'], 'RexelSyncCustomerErrorPayload');
+			return $this->buildCustomerResult(null, $response['http_status'], 'RexelSyncCustomerErrorPayload', $this->describeCustomerResponse($response['data']));
 		}
 
 		return $this->buildCustomerResult($customer, $response['http_status'], '');
@@ -96,15 +96,16 @@ class RexelApi
 
 	/**
 	 * @param array<string,mixed>|null $customer Customer profile
-	 * @return array{success:bool,customer:array<string,mixed>|null,http_status:int,error_key:string}
+	 * @return array{success:bool,customer:array<string,mixed>|null,http_status:int,error_key:string,response_shape:string}
 	 */
-	private function buildCustomerResult(?array $customer, int $httpStatus, string $errorKey): array
+	private function buildCustomerResult(?array $customer, int $httpStatus, string $errorKey, string $responseShape = ''): array
 	{
 		return array(
 			'success' => $customer !== null,
 			'customer' => $customer,
 			'http_status' => $httpStatus,
 			'error_key' => $errorKey,
+			'response_shape' => $responseShape,
 		);
 	}
 	/**
@@ -660,6 +661,49 @@ class RexelApi
 		}
 
 		return null;
+	}
+
+	/**
+	 * Describe an unrecognized response without returning values or arbitrary keys.
+	 * @param mixed $value Decoded JSON value
+	 */
+	private function describeCustomerResponse($value, int $depth = 0): string
+	{
+		if (!is_array($value)) {
+			return gettype($value);
+		}
+		if ($value === array()) {
+			return 'empty';
+		}
+		if ($depth >= 3) {
+			return 'container';
+		}
+		if (array_key_exists(0, $value)) {
+			return '['.$this->describeCustomerResponse($value[0], $depth + 1).']';
+		}
+
+		$knownKeys = array('data', 'd', 'result', 'results', 'response', 'return', 'value', 'record', 'records', 'items', 'content', 'payload', 'customer', 'customers',
+			'getcustomer', 'getcustomerresponse', 'customerdetails', 'customerinfo', 'customerprofile', 'customerid', 'idcustomer', 'customercode',
+			'customername', 'shippingaddresses', 'customeragreements', 'billaddress1', 'scope', 'message', 'messages', 'error', 'errors', 'errorcode',
+			'errormessage', 'error_description', 'fault', 'faultstring', 'status', 'statuscode', 'code', 'reason', 'detail', 'details', 'success');
+		$fields = array();
+		$unknown = false;
+		foreach ($value as $key => $child) {
+			if (is_string($key) && in_array(strtolower($key), $knownKeys, true)) {
+				$fields[] = $key.':'.$this->describeCustomerResponse($child, $depth + 1);
+				if (count($fields) === 8) {
+					$unknown = true;
+					break;
+				}
+			} else {
+				$unknown = true;
+			}
+		}
+		if ($unknown) {
+			$fields[] = '...';
+		}
+
+		return '{'.implode(', ', $fields).'}';
 	}
 	/**
 	 * Extract a readable message from a Rexel response.

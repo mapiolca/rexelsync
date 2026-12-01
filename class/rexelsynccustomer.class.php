@@ -60,7 +60,7 @@ class RexelSyncCustomer
 		$result = $api->fetchCustomer($idCustomer);
 		$httpStatus = $result['http_status'];
 		if ($result['customer'] === null) {
-			return $this->finishSync($result['error_key'], $httpStatus);
+			return $this->finishSync($result['error_key'], $httpStatus, 0, 0, $result['response_shape']);
 		}
 
 		$customer = $result['customer'];
@@ -580,7 +580,7 @@ class RexelSyncCustomer
 	 * Record the outcome without storing the URL, response body or database error.
 	 * @return array{success:bool,addresses:int,agreements:int,error_key:string,http_status:int}
 	 */
-	private function finishSync(string $errorKey, int $httpStatus, int $addressCount = 0, int $agreementCount = 0): array
+	private function finishSync(string $errorKey, int $httpStatus, int $addressCount = 0, int $agreementCount = 0, string $responseShape = ''): array
 	{
 		global $conf;
 
@@ -592,6 +592,7 @@ class RexelSyncCustomer
 		dolibarr_set_const($this->db, 'REXELSYNC_CUSTOMER_LAST_SYNC_STATUS', $success ? self::STATUS_OK : self::STATUS_ERROR, 'chaine', 0, '', $entity);
 		dolibarr_set_const($this->db, 'REXELSYNC_CUSTOMER_LAST_SYNC_ERROR', $errorKey, 'chaine', 0, '', $entity);
 		dolibarr_set_const($this->db, 'REXELSYNC_CUSTOMER_LAST_SYNC_HTTP', (string) $httpStatus, 'chaine', 0, '', $entity);
+		dolibarr_set_const($this->db, 'REXELSYNC_CUSTOMER_LAST_SYNC_SHAPE', substr($responseShape, 0, 240), 'chaine', 0, '', $entity);
 		if (!$success) {
 			dol_syslog(__METHOD__.': '.$errorKey.' HTTP '.$httpStatus, LOG_WARNING);
 		}
