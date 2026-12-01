@@ -1,5 +1,11 @@
 # ChangeLog
 
+## Non publié
+
+- Détail et horodatage du stock Rexel sur les tarifs natifs, sans appel externe supplémentaire et sans modification du champ total existant.
+- Infobulles selon les hooks Dolibarr disponibles et alertes de quantité non bloquantes sur les lignes fournisseurs, y compris sans JavaScript. Aucun envoi de commande à Rexel.
+- Action administrative dédiée pour créer les champs facultatifs et enregistrer les nouveaux hooks, sans désactiver le module ni modifier les droits ou les travaux planifiés. Aucun détail historique inventé.
+
 ## 1.1.0 - 2026-12-01
 
 - Synchronisation de la fiche client Rexel Découverte depuis les réglages : profil, adresses de livraison et dérogations dans un cache par entité. Les fiches imbriquées sont acceptées uniquement si elles correspondent au compte demandé.

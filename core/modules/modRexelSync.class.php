@@ -50,8 +50,14 @@ class modRexelSync extends DolibarrModules
 
 		$this->module_parts = array(
 			'hooks' => array('ordersuppliercard', 'supplier_proposalcard'),
+			'triggers' => 1,
 			'css' => array('/rexelsync/css/rexelsync.css'),
+			'js' => array('/rexelsync/js/stock.js'),
 		);
+		require_once __DIR__.'/../../class/rexelsynccompatibility.class.php';
+		if (RexelSyncCompatibility::isFeatureAvailable('stock_tariff_tooltip')) {
+			$this->module_parts['hooks'][] = 'pricesuppliercard';
+		}
 
 		$this->const = array();
 
@@ -191,12 +197,49 @@ class modRexelSync extends DolibarrModules
 			}
 		}
 
+		if ($this->installStockDetails() < 0) {
+			return -1;
+		}
+
 		$sql = "UPDATE ".MAIN_DB_PREFIX."extrafields";
 		$sql .= " SET enabled = '(getDolGlobalInt(\"REXELSYNC_SUPPLIER_STOCK_EXTRAFIELD\") == 1)', entity = 0";
 		$sql .= " WHERE name = 'supplier_stock' AND elementtype = 'product_fournisseur_price'";
 		$this->db->query($sql);
 
 		return $result;
+	}
+
+	/**
+	 * Install only the new nullable fields. Existing totals and definitions stay intact.
+	 * @return int 1 on success, -1 on failure
+	 */
+	public function installStockDetails(): int
+	{
+		require_once DOL_DOCUMENT_ROOT.'/core/class/extrafields.class.php';
+		require_once __DIR__.'/../../class/rexelsyncstock.class.php';
+		$extrafields = new ExtraFields($this->db);
+		$existing = $extrafields->fetch_name_optionals_label('product_fournisseur_price');
+		if (!isset($existing['supplier_stock'])) {
+			return -1;
+		}
+		$stockFields = array(
+			'rexelsync_branch_stock' => array('RexelSyncBranchStock', 'double', '24,8'),
+			'rexelsync_clr_stock' => array('RexelSyncClrStock', 'double', '24,8'),
+			'rexelsync_service_stock' => array('RexelSyncServiceStock', 'double', '24,8'),
+			RexelSyncStock::DATE_FIELD => array('RexelSyncStockDate', 'datetime', ''),
+		);
+		foreach ($stockFields as $name => $field) {
+			if (!isset($existing[$name])) {
+				$res = $extrafields->addExtraField($name, $field[0], $field[1], 101, $field[2], 'product_fournisseur_price',
+					0, 0, '', '', 0, '', '0', '', '', '0', 'rexelsync@rexelsync');
+				if ($res < 0) {
+					$this->error = $extrafields->error;
+					return -1;
+				}
+			}
+		}
+
+		return 1;
 	}
 
 	/**
