@@ -75,8 +75,7 @@ if ($action === 'sync_customer') {
 		if (!empty($result['success'])) {
 			setEventMessages($langs->trans('RexelSyncCustomerSyncSuccess', (int) $result['addresses'], (int) $result['agreements']), null, 'mesgs');
 		} else {
-			$message = !empty($result['message']) ? rexelsyncTranslateMessage((string) $result['message']) : $langs->trans('Error');
-			setEventMessages($message, null, 'errors');
+			setEventMessages(rexelsyncCustomerErrorLabel($result['error_key'], $result['http_status']), null, 'errors');
 		}
 	}
 	header('Location: '.$_SERVER['PHP_SELF']);
@@ -104,7 +103,15 @@ print '<table class="noborder centpercent">';
 print '<tr class="liste_titre"><th colspan="2">'.$langs->trans('RexelSyncCustomerSync').'</th></tr>';
 print '<tr class="oddeven"><td class="titlefield">'.$langs->trans('RexelSyncCustomerId').'</td><td>'.dol_escape_htmltag((string) $config['id_customer']).'</td></tr>';
 print '<tr class="oddeven"><td>'.$langs->trans('RexelSyncCustomerLastSync').'</td><td>'.rexelsyncCustomerLastSyncDate().'</td></tr>';
-print '<tr class="oddeven"><td>'.$langs->trans('RexelSyncCustomerLastSyncStatus').'</td><td>'.rexelsyncCustomerStatusBadge(getDolGlobalString('REXELSYNC_CUSTOMER_LAST_SYNC_STATUS')).'</td></tr>';
+$lastSyncStatus = getDolGlobalString('REXELSYNC_CUSTOMER_LAST_SYNC_STATUS');
+print '<tr class="oddeven"><td>'.$langs->trans('RexelSyncCustomerLastSyncStatus').'</td><td>'.rexelsyncCustomerStatusBadge($lastSyncStatus).'</td></tr>';
+$lastSyncError = getDolGlobalString('REXELSYNC_CUSTOMER_LAST_SYNC_ERROR');
+if ($lastSyncStatus === RexelSyncCustomer::STATUS_ERROR && $lastSyncError !== '') {
+	$lastSyncHttpStatus = getDolGlobalInt('REXELSYNC_CUSTOMER_LAST_SYNC_HTTP');
+	print '<tr class="oddeven"><td>'.$langs->trans('RexelSyncCustomerLastSyncDetail').'</td><td>';
+	print rexelsyncCustomerErrorLabel($lastSyncError, $lastSyncHttpStatus);
+	print '</td></tr>';
+}
 print '</table>';
 
 print '<form method="POST" action="'.$_SERVER['PHP_SELF'].'">';
@@ -214,6 +221,21 @@ function rexelsyncCustomerValue(array $row, $key)
 {
 	$value = isset($row[$key]) ? trim((string) $row[$key]) : '';
 	return $value === '' ? '<span class="opacitymedium">-</span>' : dol_escape_htmltag($value);
+}
+
+/**
+ * Translate a technical customer sync failure for the admin interface.
+ */
+function rexelsyncCustomerErrorLabel(string $errorKey, int $httpStatus): string
+{
+	global $langs;
+
+	$message = $langs->trans($errorKey !== '' ? $errorKey : 'Error');
+	if ($httpStatus >= 100 && $httpStatus <= 599) {
+		$message .= ' '.$langs->trans('RexelSyncCustomerHttpDetail', $httpStatus);
+	}
+
+	return $message;
 }
 
 /**

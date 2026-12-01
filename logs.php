@@ -49,8 +49,9 @@ $form = new Form($db);
 
 $sortfield = GETPOST('sortfield', 'aZ09comma') ?: 'l.datec';
 $sortorder = GETPOST('sortorder', 'aZ09comma') ?: 'DESC';
+$resetFilters = GETPOSTISSET('button_removefilter') || GETPOSTISSET('button_removefilter_x');
 $page = GETPOSTISSET('pageplusone') ? (GETPOST('pageplusone', 'int') - 1) : GETPOST('page', 'int');
-if (empty($page) || $page < 0 || GETPOST('button_search', 'alpha') || GETPOST('button_removefilter', 'alpha')) {
+if (empty($page) || $page < 0 || GETPOSTISSET('button_search') || GETPOSTISSET('button_search_x') || $resetFilters) {
 	$page = 0;
 }
 $limit = GETPOST('limit', 'int') ?: $conf->liste_limit;
@@ -59,9 +60,20 @@ $offset = $limit * $page;
 $searchRefProduct = trim(GETPOST('search_ref_product', 'alphanohtml'));
 $searchRefFourn = trim(GETPOST('search_ref_fourn', 'alphanohtml'));
 $searchStatus = GETPOST('search_status', 'alpha');
+$statusOptions = array(
+	RexelSync::STATUS_UPDATED => $langs->trans('RexelSyncStatusUpdated'),
+	RexelSync::STATUS_STOCK_UPDATED => $langs->trans('RexelSyncStatusStockUpdated'),
+	RexelSync::STATUS_UNCHANGED => $langs->trans('RexelSyncStatusUnchanged'),
+	RexelSync::STATUS_NOT_FOUND => $langs->trans('RexelSyncStatusNotFound'),
+	RexelSync::STATUS_INVALID_REF => $langs->trans('RexelSyncStatusInvalidRef'),
+	RexelSync::STATUS_ERROR => $langs->trans('RexelSyncStatusError'),
+);
+if (!isset($statusOptions[$searchStatus])) {
+	$searchStatus = '';
+}
 $dateStart = rexelsyncLogsGetDateFilterValues('date_start', false);
 $dateEnd = rexelsyncLogsGetDateFilterValues('date_end', true);
-if (GETPOST('button_removefilter', 'alpha')) {
+if ($resetFilters) {
 	$searchRefProduct = '';
 	$searchRefFourn = '';
 	$searchStatus = '';
@@ -144,24 +156,14 @@ foreach (array(
 	}
 }
 
-$statusOptions = array(
-	RexelSync::STATUS_UPDATED => $langs->trans('RexelSyncStatusUpdated'),
-	RexelSync::STATUS_STOCK_UPDATED => $langs->trans('RexelSyncStatusStockUpdated'),
-	RexelSync::STATUS_UNCHANGED => $langs->trans('RexelSyncStatusUnchanged'),
-	RexelSync::STATUS_NOT_FOUND => $langs->trans('RexelSyncStatusNotFound'),
-	RexelSync::STATUS_INVALID_REF => $langs->trans('RexelSyncStatusInvalidRef'),
-	RexelSync::STATUS_ERROR => $langs->trans('RexelSyncStatusError'),
-);
-
 $title = $langs->trans('RexelSyncLogs');
 llxHeader('', $title);
 print '<div class="rexelsync-page">';
 
-print_barre_liste($title, $page, $_SERVER['PHP_SELF'], $param, $sortfield, $sortorder, '', $totalRows, $totalRows, 'fa-chart-bar', 0, '', '', $limit, 0, 0, 1);
-
 print '<form method="GET" action="'.$_SERVER['PHP_SELF'].'">';
 print '<input type="hidden" name="sortfield" value="'.dol_escape_htmltag($sortfield).'">';
 print '<input type="hidden" name="sortorder" value="'.dol_escape_htmltag($sortorder).'">';
+print_barre_liste($title, $page, $_SERVER['PHP_SELF'], $param, $sortfield, $sortorder, '', $totalRows, $totalRows, 'fa-chart-bar', 0, '', '', $limit, 0, 0, 1);
 
 print '<div class="div-table-responsive">';
 print '<table class="tagtable liste centpercent">';

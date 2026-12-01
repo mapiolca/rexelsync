@@ -44,7 +44,7 @@ class RexelSyncCustomer
 	 *
 	 * @param array<string,mixed> $config Module configuration
 	 * @param User                $user   User running the sync
-	 * @return array<string,mixed>
+	 * @return array{success:bool,addresses:int,agreements:int,error_key:string,http_status:int}
 	 */
 	public function syncCustomer(array $config, $user)
 	{
@@ -53,24 +53,23 @@ class RexelSyncCustomer
 		$fkSoc = !empty($config['supplier_id']) ? (int) $config['supplier_id'] : 0;
 		$idCustomer = !empty($config['id_customer']) ? trim((string) $config['id_customer']) : '';
 		if ($fkSoc <= 0 || $idCustomer === '') {
-			$this->error = 'Configuration RexelSync incomplete: fournisseur Dolibarr REXEL, numero client Rexel';
-			return $this->buildResult(false, 0, 0, $this->error, 0);
+			return $this->finishSync('RexelSyncCustomerErrorConfiguration', 0);
 		}
 
 		$api = new RexelApi($config);
 		$result = $api->fetchCustomer($idCustomer);
-		if (empty($result['success']) || empty($result['customer']) || !is_array($result['customer'])) {
-			$message = !empty($result['message']) ? (string) $result['message'] : 'Fiche client Rexel introuvable dans la reponse';
-			$this->error = $message;
-			$this->setLastSyncConstants(self::STATUS_ERROR);
-			return $this->buildResult(false, 0, 0, $message, !empty($result['http_status']) ? (int) $result['http_status'] : 0);
+		$httpStatus = $result['http_status'];
+		if ($result['customer'] === null) {
+			return $this->finishSync($result['error_key'], $httpStatus);
 		}
 
 		$customer = $result['customer'];
 		$entity = (int) $conf->entity;
 		$now = $this->db->idate(dol_now());
 
-		$this->db->begin();
+		if ($this->db->begin() <= 0) {
+			return $this->finishSync('RexelSyncCustomerErrorCache', $httpStatus);
+		}
 		$error = 0;
 
 		if ($this->deleteExistingCustomerData($entity, $fkSoc) < 0) {
@@ -104,16 +103,14 @@ class RexelSyncCustomer
 			}
 		}
 
-		if ($error) {
-			$this->db->rollback();
-			$this->setLastSyncConstants(self::STATUS_ERROR);
-			return $this->buildResult(false, $addressCount, $agreementCount, $this->error, !empty($result['http_status']) ? (int) $result['http_status'] : 0);
+		if ($error || $this->db->commit() <= 0) {
+			if (!$this->db->rollback()) {
+				dol_syslog(__METHOD__.': customer cache rollback failed', LOG_ERR);
+			}
+			return $this->finishSync('RexelSyncCustomerErrorCache', $httpStatus);
 		}
 
-		$this->db->commit();
-		$this->setLastSyncConstants(self::STATUS_OK);
-
-		return $this->buildResult(true, $addressCount, $agreementCount, '', !empty($result['http_status']) ? (int) $result['http_status'] : 0);
+		return $this->finishSync('', $httpStatus, $addressCount, $agreementCount);
 	}
 
 	/**
@@ -580,39 +577,31 @@ class RexelSyncCustomer
 	}
 
 	/**
-	 * Store sync status constants for the active entity.
-	 *
-	 * @param string $status Status
-	 * @return void
+	 * Record the outcome without storing the URL, response body or database error.
+	 * @return array{success:bool,addresses:int,agreements:int,error_key:string,http_status:int}
 	 */
-	private function setLastSyncConstants($status)
+	private function finishSync(string $errorKey, int $httpStatus, int $addressCount = 0, int $agreementCount = 0): array
 	{
 		global $conf;
 
 		require_once DOL_DOCUMENT_ROOT.'/core/lib/admin.lib.php';
-		dolibarr_set_const($this->db, 'REXELSYNC_CUSTOMER_LAST_SYNC_DATE', (string) dol_now(), 'chaine', 0, '', (int) $conf->entity);
-		dolibarr_set_const($this->db, 'REXELSYNC_CUSTOMER_LAST_SYNC_STATUS', $status, 'chaine', 0, '', (int) $conf->entity);
-	}
+		$entity = (int) $conf->entity;
+		$success = $errorKey === '';
+		$this->error = $errorKey;
+		dolibarr_set_const($this->db, 'REXELSYNC_CUSTOMER_LAST_SYNC_DATE', (string) dol_now(), 'chaine', 0, '', $entity);
+		dolibarr_set_const($this->db, 'REXELSYNC_CUSTOMER_LAST_SYNC_STATUS', $success ? self::STATUS_OK : self::STATUS_ERROR, 'chaine', 0, '', $entity);
+		dolibarr_set_const($this->db, 'REXELSYNC_CUSTOMER_LAST_SYNC_ERROR', $errorKey, 'chaine', 0, '', $entity);
+		dolibarr_set_const($this->db, 'REXELSYNC_CUSTOMER_LAST_SYNC_HTTP', (string) $httpStatus, 'chaine', 0, '', $entity);
+		if (!$success) {
+			dol_syslog(__METHOD__.': '.$errorKey.' HTTP '.$httpStatus, LOG_WARNING);
+		}
 
-	/**
-	 * Build a standard sync result.
-	 *
-	 * @param bool   $success Success
-	 * @param int    $addressCount Address count
-	 * @param int    $agreementCount Agreement count
-	 * @param string $message Message
-	 * @param int    $httpStatus HTTP status
-	 * @return array<string,mixed>
-	 */
-	private function buildResult($success, $addressCount, $agreementCount, $message, $httpStatus)
-	{
 		return array(
 			'success' => $success,
-			'status' => $success ? self::STATUS_OK : self::STATUS_ERROR,
-			'addresses' => (int) $addressCount,
-			'agreements' => (int) $agreementCount,
-			'message' => $message,
-			'http_status' => (int) $httpStatus,
+			'addresses' => $addressCount,
+			'agreements' => $agreementCount,
+			'error_key' => $errorKey,
+			'http_status' => $httpStatus,
 		);
 	}
 

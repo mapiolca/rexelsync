@@ -78,37 +78,33 @@ class RexelApi
 	{
 		$idCustomer = trim((string) $idCustomer);
 		if ($idCustomer === '') {
-			return $this->buildClientError('Numero client Rexel manquant');
+			return $this->buildCustomerResult(null, 0, 'RexelSyncCustomerErrorConfiguration');
 		}
 
 		$response = $this->getJson(self::CUSTOMER_PATH.rawurlencode($idCustomer));
 		if (empty($response['success'])) {
-			return array(
-				'success' => false,
-				'status' => 'error',
-				'customer' => null,
-				'http_status' => (int) $response['http_status'],
-				'message' => $response['message'],
-			);
+			return $this->buildCustomerResult(null, $response['http_status'], $response['error_key']);
 		}
 
 		$customer = $this->extractCustomerPayload($response['data']);
 		if (empty($customer)) {
-			return array(
-				'success' => false,
-				'status' => 'not_found',
-				'customer' => null,
-				'http_status' => (int) $response['http_status'],
-				'message' => $this->extractApiMessage($response['data'], 'Fiche client Rexel introuvable dans la reponse'),
-			);
+			return $this->buildCustomerResult(null, $response['http_status'], 'RexelSyncCustomerErrorPayload');
 		}
 
+		return $this->buildCustomerResult($customer, $response['http_status'], '');
+	}
+
+	/**
+	 * @param array<string,mixed>|null $customer Customer profile
+	 * @return array{success:bool,customer:array<string,mixed>|null,http_status:int,error_key:string}
+	 */
+	private function buildCustomerResult(?array $customer, int $httpStatus, string $errorKey): array
+	{
 		return array(
-			'success' => true,
-			'status' => 'ok',
+			'success' => $customer !== null,
 			'customer' => $customer,
-			'http_status' => (int) $response['http_status'],
-			'message' => '',
+			'http_status' => $httpStatus,
+			'error_key' => $errorKey,
 		);
 	}
 	/**
@@ -453,25 +449,26 @@ class RexelApi
 	 * GET JSON from Rexel.
 	 *
 	 * @param string $path API path
-	 * @return array<string,mixed>
+	 * @return array{success:bool,http_status:int,error_key:string,data:mixed}
 	 */
 	private function getJson($path)
 	{
 		if (!function_exists('curl_init')) {
-			return array('success' => false, 'http_status' => 0, 'message' => 'Extension PHP cURL indisponible', 'data' => null);
+			return array('success' => false, 'http_status' => 0, 'error_key' => 'RexelSyncCustomerErrorCurl', 'data' => null);
 		}
 
 		$url = rtrim((string) $this->config['base_url'], '/').$path;
 		$headers = array('Accept: application/json');
 		$authHeaders = $this->getAuthHeaders();
 		if ($authHeaders === false) {
-			return array('success' => false, 'http_status' => 0, 'message' => $this->error, 'data' => null);
+			return array('success' => false, 'http_status' => 0, 'error_key' => 'RexelSyncCustomerErrorAuth', 'data' => null);
 		}
 		$headers = array_merge($headers, $authHeaders);
 
-		$this->debugLog('RexelSync API client_version='.self::CLIENT_VERSION.' request method=GET path='.$path.' headers='.implode(',', $this->getHeaderNames($headers)));
-
 		$ch = curl_init($url);
+		if ($ch === false) {
+			return array('success' => false, 'http_status' => 0, 'error_key' => 'RexelSyncCustomerErrorTransport', 'data' => null);
+		}
 		curl_setopt_array($ch, array(
 			CURLOPT_HTTPGET => true,
 			CURLOPT_RETURNTRANSFER => true,
@@ -481,33 +478,23 @@ class RexelApi
 		));
 
 		$raw = curl_exec($ch);
-		$curlError = curl_error($ch);
 		$httpStatus = (int) curl_getinfo($ch, CURLINFO_HTTP_CODE);
 		curl_close($ch);
 
-		$this->debugLog('RexelSync API response path='.$path.' http_status='.$httpStatus);
-
 		if ($raw === false) {
-			return array('success' => false, 'http_status' => $httpStatus, 'message' => 'Erreur cURL Rexel: '.$curlError, 'data' => null);
+			return array('success' => false, 'http_status' => $httpStatus, 'error_key' => 'RexelSyncCustomerErrorTransport', 'data' => null);
+		}
+		// Gateways can reply with HTML on errors; the HTTP status takes precedence.
+		if ($httpStatus < 200 || $httpStatus >= 300) {
+			return array('success' => false, 'http_status' => $httpStatus, 'error_key' => 'RexelSyncCustomerErrorHttp', 'data' => null);
 		}
 
 		$data = json_decode((string) $raw, true);
-		if ($data === null && json_last_error() !== JSON_ERROR_NONE) {
-			return array('success' => false, 'http_status' => $httpStatus, 'message' => 'Reponse Rexel non JSON: '.json_last_error_msg(), 'data' => null);
+		if (json_last_error() !== JSON_ERROR_NONE) {
+			return array('success' => false, 'http_status' => $httpStatus, 'error_key' => 'RexelSyncCustomerErrorJson', 'data' => null);
 		}
 
-		if ($httpStatus < 200 || $httpStatus >= 300) {
-			$this->debugLog('RexelSync API error response path='.$path.' body='.$this->truncateLogString($this->jsonForLog($this->maskPayloadForLog($data))));
-
-			return array(
-				'success' => false,
-				'http_status' => $httpStatus,
-				'message' => $this->extractApiMessage($data, 'Erreur HTTP Rexel '.$httpStatus),
-				'data' => $data,
-			);
-		}
-
-		return array('success' => true, 'http_status' => $httpStatus, 'message' => '', 'data' => $data);
+		return array('success' => true, 'http_status' => $httpStatus, 'error_key' => '', 'data' => $data);
 	}
 	/**
 	 * Return OAuth2 and Rexel API Management headers.
