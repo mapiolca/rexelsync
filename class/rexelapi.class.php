@@ -15,6 +15,7 @@ class RexelApi
 	const CLIENT_VERSION = '1.0.0';
 	const PRICE_PATH = '/external/productprices/productSalePrices';
 	const STOCK_PATH = '/external/stocks/positions';
+	const CUSTOMER_PATH = '/external/customers/';
 
 	/** @var array<string,mixed> */
 	private $config;
@@ -67,6 +68,46 @@ class RexelApi
 		);
 	}
 
+	/**
+	 * Fetch Rexel customer profile, delivery addresses and agreements.
+	 *
+	 * @param string $idCustomer Rexel customer account number
+	 * @return array{success:bool,customer:array<string,mixed>|null,http_status:int,error_key:string,response_shape:string}
+	 */
+	public function fetchCustomer($idCustomer)
+	{
+		$idCustomer = trim((string) $idCustomer);
+		if ($idCustomer === '') {
+			return $this->buildCustomerResult(null, 0, 'RexelSyncCustomerErrorConfiguration');
+		}
+
+		$response = $this->getJson(self::CUSTOMER_PATH.rawurlencode($idCustomer));
+		if (empty($response['success'])) {
+			return $this->buildCustomerResult(null, $response['http_status'], $response['error_key']);
+		}
+
+		$customer = $this->extractCustomerPayload($response['data'], $idCustomer);
+		if ($customer === null) {
+			return $this->buildCustomerResult(null, $response['http_status'], 'RexelSyncCustomerErrorPayload', $this->describeCustomerResponse($response['data']));
+		}
+
+		return $this->buildCustomerResult($customer, $response['http_status'], '');
+	}
+
+	/**
+	 * @param array<string,mixed>|null $customer Customer profile
+	 * @return array{success:bool,customer:array<string,mixed>|null,http_status:int,error_key:string,response_shape:string}
+	 */
+	private function buildCustomerResult(?array $customer, int $httpStatus, string $errorKey, string $responseShape = ''): array
+	{
+		return array(
+			'success' => $customer !== null,
+			'customer' => $customer,
+			'http_status' => $httpStatus,
+			'error_key' => $errorKey,
+			'response_shape' => $responseShape,
+		);
+	}
 	/**
 	 * Fetch customer net price.
 	 *
@@ -406,6 +447,57 @@ class RexelApi
 	}
 
 	/**
+	 * GET JSON from Rexel.
+	 *
+	 * @param string $path API path
+	 * @return array{success:bool,http_status:int,error_key:string,data:mixed}
+	 */
+	private function getJson($path)
+	{
+		if (!function_exists('curl_init')) {
+			return array('success' => false, 'http_status' => 0, 'error_key' => 'RexelSyncCustomerErrorCurl', 'data' => null);
+		}
+
+		$url = rtrim((string) $this->config['base_url'], '/').$path;
+		$headers = array('Accept: application/json');
+		$authHeaders = $this->getAuthHeaders();
+		if ($authHeaders === false) {
+			return array('success' => false, 'http_status' => 0, 'error_key' => 'RexelSyncCustomerErrorAuth', 'data' => null);
+		}
+		$headers = array_merge($headers, $authHeaders);
+
+		$ch = curl_init($url);
+		if ($ch === false) {
+			return array('success' => false, 'http_status' => 0, 'error_key' => 'RexelSyncCustomerErrorTransport', 'data' => null);
+		}
+		curl_setopt_array($ch, array(
+			CURLOPT_HTTPGET => true,
+			CURLOPT_RETURNTRANSFER => true,
+			CURLOPT_CONNECTTIMEOUT => 15,
+			CURLOPT_TIMEOUT => 60,
+			CURLOPT_HTTPHEADER => $headers,
+		));
+
+		$raw = curl_exec($ch);
+		$httpStatus = (int) curl_getinfo($ch, CURLINFO_HTTP_CODE);
+		curl_close($ch);
+
+		if ($raw === false) {
+			return array('success' => false, 'http_status' => $httpStatus, 'error_key' => 'RexelSyncCustomerErrorTransport', 'data' => null);
+		}
+		// Gateways can reply with HTML on errors; the HTTP status takes precedence.
+		if ($httpStatus < 200 || $httpStatus >= 300) {
+			return array('success' => false, 'http_status' => $httpStatus, 'error_key' => 'RexelSyncCustomerErrorHttp', 'data' => null);
+		}
+
+		$data = json_decode((string) $raw, true);
+		if (json_last_error() !== JSON_ERROR_NONE) {
+			return array('success' => false, 'http_status' => $httpStatus, 'error_key' => 'RexelSyncCustomerErrorJson', 'data' => null);
+		}
+
+		return array('success' => true, 'http_status' => $httpStatus, 'error_key' => '', 'data' => $data);
+	}
+	/**
 	 * Return OAuth2 and Rexel API Management headers.
 	 *
 	 * @return array<int,string>|false
@@ -541,6 +633,118 @@ class RexelApi
 		return $fallback;
 	}
 
+	/**
+	 * Find a single profile for the requested account, regardless of its envelope.
+	 *
+	 * @param mixed $data Response data
+	 * @param string $idCustomer Requested account
+	 * @return array<string,mixed>|null
+	 */
+	private function extractCustomerPayload($data, string $idCustomer): ?array
+	{
+		if (!is_array($data)) {
+			return null;
+		}
+
+		$profileFields = array('customerName', 'branchCode', 'siren', 'nic', 'commercialContactFullName',
+			'commercialContactPhone', 'commercialContactEmail', 'billAddress1', 'billAddress2', 'billAddress3',
+			'billCountryCode', 'billCountryName', 'billZipcode', 'billCity');
+		$documentedFields = array_merge(array('scope', 'shippingAddresses', 'customerAgreements'), $profileFields);
+		$pending = array(array($data, 0));
+		$customer = null;
+		$remaining = 100;
+		while ($pending !== array()) {
+			if ($remaining-- <= 0) {
+				return null;
+			}
+			list($node, $depth) = array_pop($pending);
+			$fields = array_change_key_case($node, CASE_LOWER);
+			if (($fields['success'] ?? null) === false || !empty($fields['error']) || !empty($fields['errors']) || !empty($fields['fault'])) {
+				continue;
+			}
+			$id = $fields['customerid'] ?? $fields['idcustomer'] ?? null;
+			if ((is_string($id) || is_int($id)) && trim((string) $id) === $idCustomer) {
+				if (isset($fields['customerid'], $fields['idcustomer'])
+					&& (!is_scalar($fields['idcustomer']) || trim((string) $fields['idcustomer']) !== $idCustomer)) {
+					return null;
+				}
+				$hasProfile = false;
+				foreach ($profileFields as $field) {
+					$value = $fields[strtolower($field)] ?? null;
+					if ((is_string($value) && trim($value) !== '') || is_int($value)) {
+						$hasProfile = true;
+						break;
+					}
+				}
+				if ($hasProfile || (!empty($fields['shippingaddresses']) && is_array($fields['shippingaddresses']))
+					|| (!empty($fields['customeragreements']) && is_array($fields['customeragreements']))) {
+					if ($customer !== null) {
+						return null;
+					}
+					$customer = array('customerId' => $idCustomer);
+					foreach ($documentedFields as $field) {
+						$key = strtolower($field);
+						if (isset($fields[$key])) {
+							$customer[$field] = $fields[$key];
+						}
+					}
+					continue;
+				}
+			}
+
+			if ($depth < 5) {
+				foreach ($node as $key => $child) {
+					if (is_array($child) && !in_array(strtolower((string) $key), array('error', 'errors', 'fault', 'shippingaddresses', 'customeragreements'), true)) {
+						if (count($pending) >= $remaining) {
+							return null;
+						}
+						$pending[] = array($child, $depth + 1);
+					}
+				}
+			}
+		}
+
+		return $customer;
+	}
+
+	/**
+	 * Describe an unrecognized response without returning values or arbitrary keys.
+	 * @param mixed $value Decoded JSON value
+	 */
+	private function describeCustomerResponse($value, int $depth = 0): string
+	{
+		if (!is_array($value)) {
+			return gettype($value);
+		}
+		if ($value === array()) {
+			return 'empty';
+		}
+		if ($depth >= 3) {
+			return 'container';
+		}
+		if (array_key_exists(0, $value)) {
+			return '['.$this->describeCustomerResponse($value[0], $depth + 1).']';
+		}
+
+		$knownKeys = array('data', 'd', 'result', 'results', 'response', 'return', 'value', 'record', 'records', 'items', 'content', 'payload', 'customer', 'customers',
+			'getcustomer', 'getcustomerresponse', 'customerdetails', 'customerinfo', 'customerprofile', 'customerid', 'idcustomer', 'customercode',
+			'customername', 'shippingaddresses', 'customeragreements', 'billaddress1', 'scope', 'message', 'messages', 'error', 'errors', 'errorcode',
+			'errormessage', 'error_description', 'fault', 'faultstring', 'status', 'statuscode', 'code', 'reason', 'detail', 'details', 'success');
+		$fields = array();
+		foreach ($value as $key => $child) {
+			if (is_string($key) && in_array(strtolower($key), $knownKeys, true)) {
+				$fields[] = $key.':'.$this->describeCustomerResponse($child, $depth + 1);
+			} else {
+				$fields[] = '?:'.$this->describeCustomerResponse($child, $depth + 1);
+			}
+			if (count($fields) >= 6) {
+				$fields[] = '...';
+				break;
+			}
+		}
+
+		return '{'.implode(', ', $fields).'}';
+	}
 	/**
 	 * Extract a readable message from a Rexel response.
 	 *
