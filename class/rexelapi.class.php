@@ -86,8 +86,8 @@ class RexelApi
 			return $this->buildCustomerResult(null, $response['http_status'], $response['error_key']);
 		}
 
-		$customer = $this->extractCustomerPayload($response['data']);
-		if (empty($customer)) {
+		$customer = $this->extractCustomerPayload($response['data'], $idCustomer);
+		if ($customer === null) {
 			return $this->buildCustomerResult(null, $response['http_status'], 'RexelSyncCustomerErrorPayload', $this->describeCustomerResponse($response['data']));
 		}
 
@@ -634,33 +634,77 @@ class RexelApi
 	}
 
 	/**
-	 * Extract customer payload from possible Rexel response wrappers.
+	 * Find a single profile for the requested account, regardless of its envelope.
 	 *
 	 * @param mixed $data Response data
+	 * @param string $idCustomer Requested account
 	 * @return array<string,mixed>|null
 	 */
-	private function extractCustomerPayload($data)
+	private function extractCustomerPayload($data, string $idCustomer): ?array
 	{
 		if (!is_array($data)) {
 			return null;
 		}
-		if (isset($data['data']) && is_array($data['data'])) {
-			$data = $data['data'];
-		}
-		if (isset($data['customer']) && is_array($data['customer'])) {
-			return $data['customer'];
-		}
-		if (isset($data['customers']) && is_array($data['customers']) && isset($data['customers'][0]) && is_array($data['customers'][0])) {
-			return $data['customers'][0];
-		}
-		if (isset($data[0]) && is_array($data[0])) {
-			return $data[0];
-		}
-		if (isset($data['customerId']) || isset($data['shippingAddresses']) || isset($data['customerAgreements'])) {
-			return $data;
+
+		$profileFields = array('customerName', 'branchCode', 'siren', 'nic', 'commercialContactFullName',
+			'commercialContactPhone', 'commercialContactEmail', 'billAddress1', 'billAddress2', 'billAddress3',
+			'billCountryCode', 'billCountryName', 'billZipcode', 'billCity');
+		$documentedFields = array_merge(array('scope', 'shippingAddresses', 'customerAgreements'), $profileFields);
+		$pending = array(array($data, 0));
+		$customer = null;
+		$remaining = 100;
+		while ($pending !== array()) {
+			if ($remaining-- <= 0) {
+				return null;
+			}
+			list($node, $depth) = array_pop($pending);
+			$fields = array_change_key_case($node, CASE_LOWER);
+			if (($fields['success'] ?? null) === false || !empty($fields['error']) || !empty($fields['errors']) || !empty($fields['fault'])) {
+				continue;
+			}
+			$id = $fields['customerid'] ?? $fields['idcustomer'] ?? null;
+			if ((is_string($id) || is_int($id)) && trim((string) $id) === $idCustomer) {
+				if (isset($fields['customerid'], $fields['idcustomer'])
+					&& (!is_scalar($fields['idcustomer']) || trim((string) $fields['idcustomer']) !== $idCustomer)) {
+					return null;
+				}
+				$hasProfile = false;
+				foreach ($profileFields as $field) {
+					$value = $fields[strtolower($field)] ?? null;
+					if ((is_string($value) && trim($value) !== '') || is_int($value)) {
+						$hasProfile = true;
+						break;
+					}
+				}
+				if ($hasProfile || (!empty($fields['shippingaddresses']) && is_array($fields['shippingaddresses']))
+					|| (!empty($fields['customeragreements']) && is_array($fields['customeragreements']))) {
+					if ($customer !== null) {
+						return null;
+					}
+					$customer = array('customerId' => $idCustomer);
+					foreach ($documentedFields as $field) {
+						$key = strtolower($field);
+						if (isset($fields[$key])) {
+							$customer[$field] = $fields[$key];
+						}
+					}
+					continue;
+				}
+			}
+
+			if ($depth < 5) {
+				foreach ($node as $key => $child) {
+					if (is_array($child) && !in_array(strtolower((string) $key), array('error', 'errors', 'fault', 'shippingaddresses', 'customeragreements'), true)) {
+						if (count($pending) >= $remaining) {
+							return null;
+						}
+						$pending[] = array($child, $depth + 1);
+					}
+				}
+			}
 		}
 
-		return null;
+		return $customer;
 	}
 
 	/**
@@ -687,20 +731,16 @@ class RexelApi
 			'customername', 'shippingaddresses', 'customeragreements', 'billaddress1', 'scope', 'message', 'messages', 'error', 'errors', 'errorcode',
 			'errormessage', 'error_description', 'fault', 'faultstring', 'status', 'statuscode', 'code', 'reason', 'detail', 'details', 'success');
 		$fields = array();
-		$unknown = false;
 		foreach ($value as $key => $child) {
 			if (is_string($key) && in_array(strtolower($key), $knownKeys, true)) {
 				$fields[] = $key.':'.$this->describeCustomerResponse($child, $depth + 1);
-				if (count($fields) === 8) {
-					$unknown = true;
-					break;
-				}
 			} else {
-				$unknown = true;
+				$fields[] = '?:'.$this->describeCustomerResponse($child, $depth + 1);
 			}
-		}
-		if ($unknown) {
-			$fields[] = '...';
+			if (count($fields) >= 6) {
+				$fields[] = '...';
+				break;
+			}
 		}
 
 		return '{'.implode(', ', $fields).'}';
